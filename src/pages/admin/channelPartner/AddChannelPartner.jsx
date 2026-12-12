@@ -4,12 +4,15 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Alert } from '@/components/ui/alert';
 import { apiVerifyPan, apiGetVerificationStatus } from '@/services/channelPartner.api';
+import { apiVerifyPublicPan, apiGetPublicSession } from '@/services/channelPartnerInvitation.api';
 import ChannelPartnerStepper from './components/ChannelPartnerStepper';
 
-const AddChannelPartner = () => {
+const AddChannelPartner = ({ publicMode = false, publicConfig = null }) => {
     const location = useLocation();
     const navigate = useNavigate();
-    const { mobile, email, channelPartnerId } = location.state || {};
+    const { mobile, email, channelPartnerId } = publicMode
+        ? (publicConfig?.sessionState || {})
+        : (location.state || {});
 
     const [pan, setPan] = useState('');
     const [isPanVerified, setIsPanVerified] = useState(false);
@@ -28,16 +31,42 @@ const AddChannelPartner = () => {
     useEffect(() => {
         const checkAuth = async () => {
             if (!mobile || !channelPartnerId) {
-                navigate('/admin/add_channel_partner_verification');
+                if (publicMode && publicConfig?.onStageNavigate) {
+                    publicConfig.onStageNavigate('verification');
+                } else {
+                    navigate('/admin/add_channel_partner_verification');
+                }
                 return;
             }
             try {
-                const res = await apiGetVerificationStatus(mobile);
-                const { mobileVerified, emailVerified, panVerified, panDetails, authPanVerified, authPanDetails, currentStage } = res.data;
-                const panFromApi = res.data.pan || res.data.panDetails?.pan || '';
-                const authPanFromApi = res.data.authPan || res.data.authPanDetails?.pan || '';
+                let statusPayload;
+                if (publicMode) {
+                    const res = await apiGetPublicSession(publicConfig.sessionToken);
+                    const s = res.data?.data || {};
+                    const p = s.partner || {};
+                    statusPayload = {
+                        mobileVerified: s.mobileVerified,
+                        emailVerified: s.emailVerified,
+                        panVerified: p.panVerified,
+                        panDetails: p.panDetails,
+                        authPanVerified: p.authPanVerified,
+                        authPanDetails: p.authPanDetails,
+                        pan: p.pan,
+                        authPan: p.authPan,
+                    };
+                } else {
+                    const res = await apiGetVerificationStatus(mobile);
+                    statusPayload = res.data;
+                }
+                const { mobileVerified, emailVerified, panVerified, panDetails, authPanVerified, authPanDetails } = statusPayload;
+                const panFromApi = statusPayload.pan || statusPayload.panDetails?.pan || '';
+                const authPanFromApi = statusPayload.authPan || statusPayload.authPanDetails?.pan || '';
                 if (!mobileVerified || !emailVerified) {
-                    navigate('/admin/add_channel_partner_verification');
+                    if (publicMode && publicConfig?.onStageNavigate) {
+                        publicConfig.onStageNavigate('verification');
+                    } else {
+                        navigate('/admin/add_channel_partner_verification');
+                    }
                 } else {
                     if (panVerified) {
                         setPan(panFromApi || location.state?.pan || '');
@@ -51,7 +80,12 @@ const AddChannelPartner = () => {
                     }
                 }
             } catch (err) {
-                navigate('/admin/add_channel_partner_verification');
+                if (publicMode && publicConfig?.onSessionError?.(err)) return;
+                if (publicMode && publicConfig?.onStageNavigate) {
+                    publicConfig.onStageNavigate('verification');
+                } else {
+                    navigate('/admin/add_channel_partner_verification');
+                }
             }
         };
         checkAuth();
@@ -69,12 +103,15 @@ const AddChannelPartner = () => {
         setPanError('');
         setIsVerifyingPan(true);
         try {
-            const res = await apiVerifyPan(channelPartnerId, pan);
+            const res = publicMode
+                ? await apiVerifyPublicPan(publicConfig.sessionToken, pan)
+                : await apiVerifyPan(channelPartnerId, pan);
             if (res.data && res.data.success) {
                 setIsPanVerified(true);
                 setPanDetails(res.data.data);
             }
         } catch (error) {
+            if (publicMode && publicConfig?.onSessionError?.(error)) return;
             if (error?.response?.data?.code === "AADHAAR_NOT_LINKED") {
                 setPanError(error.response.data.message);
             } else {
@@ -93,18 +130,15 @@ const AddChannelPartner = () => {
         setAuthPanError('');
         setIsVerifyingAuthPan(true);
         try {
-            // Re-using apiVerifyPan for auth PAN verification, or just pass authPan
-            // If apiVerifyPan updates the DB with this new PAN, we might need a separate API 
-            // but the prompt says "fetch the information... DO NOT change current implementation".
-            // Actually, if we use `apiVerifyPan(channelPartnerId, authPan)` it might overwrite the company PAN in DB?
-            // "fetch the information of the Authorised Signatory"
-            // If we just need to verify it and show information, we can use the same API.
-            const res = await apiVerifyPan(channelPartnerId, authPan, true);
+            const res = publicMode
+                ? await apiVerifyPublicPan(publicConfig.sessionToken, authPan, true)
+                : await apiVerifyPan(channelPartnerId, authPan, true);
             if (res.data && res.data.success) {
                 setIsAuthPanVerified(true);
                 setAuthPanDetails(res.data.data);
             }
         } catch (error) {
+            if (publicMode && publicConfig?.onSessionError?.(error)) return;
             if (error?.response?.data?.code === "AADHAAR_NOT_LINKED") {
                 setAuthPanError(error.response.data.message);
             } else {
@@ -117,36 +151,47 @@ const AddChannelPartner = () => {
 
     const handleProceed = () => {
         if (isPanVerified && (isPerson || isAuthPanVerified)) {
-            navigate('/admin/add_channel_partner_aadhaar', { 
-                state: { 
-                    mobile, 
-                    email, 
-                    channelPartnerId, 
-                    pan,
-                    authPan: isAuthPanVerified ? authPan : undefined 
-                } 
-            });
+            const nextState = {
+                mobile,
+                email,
+                channelPartnerId,
+                pan,
+                authPan: isAuthPanVerified ? authPan : undefined,
+            };
+            if (publicMode && publicConfig?.onStageNavigate) {
+                publicConfig.onStageNavigate('aadhaar', nextState);
+                return;
+            }
+            navigate('/admin/add_channel_partner_aadhaar', { state: nextState });
         }
     };
 
     const handleBack = () => {
+        if (publicMode && publicConfig?.onStageNavigate) {
+            publicConfig.onStageNavigate('verification');
+            return;
+        }
         navigate('/admin/add_channel_partner_verification');
     };
 
     const isPerson = panDetails?.category?.toUpperCase() === "PERSON" || panDetails?.category?.toUpperCase() === "INDIVIDUAL";
 
     return (
-        <div className="px-6 py-6 bg-white rounded shadow min-h-screen">
-            <div className="flex gap-2 items-center pb-4 border-b-2 mb-6">
-                <div className="w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center font-bold text-gray-600">
-                    CP
-                </div>
-                <h1 className="text-2xl font-bold">Add Channel Partner</h1>
-            </div>
+        <div className={publicMode ? '' : 'px-6 py-6 bg-white rounded shadow min-h-screen'}>
+            {!publicMode && (
+                <>
+                    <div className="flex gap-2 items-center pb-4 border-b-2 mb-6">
+                        <div className="w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center font-bold text-gray-600">
+                            CP
+                        </div>
+                        <h1 className="text-2xl font-bold">Add Channel Partner</h1>
+                    </div>
 
-            <ChannelPartnerStepper currentStage={2} />
+                    <ChannelPartnerStepper currentStage={2} />
+                </>
+            )}
 
-            <div className="mt-16 bg-gray-50 p-6 rounded shadow border max-w-4xl mx-auto">
+            <div className={`${publicMode ? 'mt-4' : 'mt-16'} bg-gray-50 p-6 rounded shadow border max-w-4xl mx-auto`}>
                 <h2 className="text-xl font-semibold mb-2">PAN Verification</h2>
                 <p className="text-gray-600 mb-6">Please enter the PAN number to verify identity.</p>
 

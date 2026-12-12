@@ -1,17 +1,25 @@
 import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { startEsign, getActiveEsign, getSignedDocument } from '@/services/esign.api';
+import { apiStartPublicEsign, apiGetPublicActiveEsign } from '@/services/channelPartnerInvitation.api';
 import { Alert } from '@/components/ui/alert';
 import { getErrorMessage } from '@/lib/helpers/get-message';
 import { Loader2 } from 'lucide-react';
 
-const EsignButton = ({ channelPartnerId, onEsignComplete, hideContinueButton, hideDownloadButton }) => {
+const EsignButton = ({ channelPartnerId, onEsignComplete, hideContinueButton, hideDownloadButton, publicMode = false, publicConfig = null }) => {
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState(null);
     const [esignRequest, setEsignRequest] = useState(null);
 
     const fetchEsignStatus = async () => {
         try {
+            if (publicMode) {
+                const res = await apiGetPublicActiveEsign(publicConfig.sessionToken);
+                if (res.data?.success && res.data?.data?.userEsign) {
+                    setEsignRequest(res.data.data.userEsign);
+                }
+                return;
+            }
             const response = await getActiveEsign(channelPartnerId);
             if (response.success && response.data) {
                 setEsignRequest(response.data);
@@ -22,16 +30,26 @@ const EsignButton = ({ channelPartnerId, onEsignComplete, hideContinueButton, hi
     };
 
     useEffect(() => {
-        if (channelPartnerId) {
+        if (channelPartnerId || (publicMode && publicConfig?.sessionToken)) {
             fetchEsignStatus();
         }
-    }, [channelPartnerId]);
+    }, [channelPartnerId, publicMode, publicConfig?.sessionToken]);
 
     const handleSign = async (e, forceNew = false) => {
         e.preventDefault();
         try {
             setIsLoading(true);
             setError(null);
+            if (publicMode) {
+                const redirectUrl = `${window.location.origin}/cp-register/${publicConfig.invitationToken}`;
+                const res = await apiStartPublicEsign(publicConfig.sessionToken, forceNew, redirectUrl);
+                if (res.data?.success && res.data?.data?.signingUrl) {
+                    window.location.href = res.data.data.signingUrl;
+                } else {
+                    setError('Failed to start eSign.');
+                }
+                return;
+            }
             const redirectUrl = `${window.location.origin}/admin/add_channel_partner_agreement`;
             const response = await startEsign(channelPartnerId, forceNew, redirectUrl);
             if (response.success && response.data?.signingUrl) {

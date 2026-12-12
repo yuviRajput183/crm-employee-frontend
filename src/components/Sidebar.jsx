@@ -118,6 +118,7 @@ const masterMenuList = [
             { id: 2, title: "List Channel Partner", path: "/admin/list_channel_partner", icon: <Landmark /> },
             { id: 3, title: "Review Documents", path: "/admin/review_channel_partner_documents", icon: <Landmark /> },
             { id: 4, title: "Review Agreement", path: "/admin/review_channel_partner_agreement", icon: <Landmark /> },
+            { id: 5, title: "Invitation Links", path: "/admin/channel_partner_invitations", icon: <Landmark />, ownerOnly: true },
         ]
     },
     {
@@ -233,7 +234,7 @@ const Sidebar = ({ onMenuClick, isOwner }) => {
                             </div>
 
                             {/* show the submenus only if the parent menu is open */}
-                            {openMenus[menu.id] && menu.subList.map((sub) => (
+                            {openMenus[menu.id] && menu.subList.filter((sub) => !sub.ownerOnly || isOwner).map((sub) => (
                                 <Link
                                     to={sub.path}
                                     key={sub.id} className={`pl-5 text-[12px] flex gap-2 items-center p-3 text-white hover:bg-black ${location.pathname === sub.path ? 'bg-black' : 'bg-gray-800'}`}

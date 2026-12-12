@@ -7,11 +7,25 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 
 import ChannelPartnerStepper from './components/ChannelPartnerStepper';
 import { apiGetVerificationStatus } from '@/services/channelPartner.api';
+import {
+    apiGetPublicBusinessState,
+    apiGetPublicSession,
+    apiSetPublicRegistrationType,
+    apiCheckPublicUdyamPan,
+    apiSendPublicUdyamOtp,
+    apiVerifyPublicUdyam,
+    apiSubmitPublicUdyamDeclaration,
+    apiCheckPublicGstPan,
+    apiVerifyPublicGst,
+    apiSubmitPublicGstDeclaration,
+} from '@/services/channelPartnerInvitation.api';
 
-const AddChannelPartnerBusiness = () => {
+const AddChannelPartnerBusiness = ({ publicMode = false, publicConfig = null }) => {
     const location = useLocation();
     const navigate = useNavigate();
-    const { mobile, email, pan, aadhaar, channelPartnerId } = location.state || {};
+    const { mobile, email, pan, aadhaar, channelPartnerId } = publicMode
+        ? (publicConfig?.sessionState || {})
+        : (location.state || {});
 
     const [loading, setLoading] = useState(true);
     const [actionLoading, setActionLoading] = useState(false);
@@ -44,7 +58,11 @@ const AddChannelPartnerBusiness = () => {
 
     useEffect(() => {
         if (!channelPartnerId) {
-            navigate('/admin/list_channel_partner');
+            if (publicMode && publicConfig?.onStageNavigate) {
+                publicConfig.onStageNavigate('verification');
+            } else {
+                navigate('/admin/list_channel_partner');
+            }
             return;
         }
         fetchState();
@@ -57,18 +75,25 @@ const baseURL = import.meta.env.VITE_API_BASE_URL || (window.location.hostname =
     const fetchState = async () => {
         try {
             setLoading(true);
-            const res = await axios.get(`${baseURL}/channel-partners/${channelPartnerId}/business`, {
-                headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-                withCredentials: true
-            });
+            const res = publicMode
+                ? await apiGetPublicBusinessState(publicConfig.sessionToken)
+                : await axios.get(`${baseURL}/channel-partners/${channelPartnerId}/business`, {
+                    headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+                    withCredentials: true
+                });
             setBusinessState(res.data.businessDetails || {});
             setApplicantName(res.data.aadhaar || "Applicant");
             setPanName(res.data.panName || "");
             let cat = "";
             if (mobile) {
                 try {
-                    const statusRes = await apiGetVerificationStatus(mobile);
-                    cat = statusRes.data?.panDetails?.category?.toLowerCase();
+                    if (publicMode) {
+                        const sRes = await apiGetPublicSession(publicConfig.sessionToken);
+                        cat = sRes.data?.data?.partner?.panDetails?.category?.toLowerCase();
+                    } else {
+                        const statusRes = await apiGetVerificationStatus(mobile);
+                        cat = statusRes.data?.panDetails?.category?.toLowerCase();
+                    }
                     if (cat) {
                         setPanCategory(cat);
                     }
@@ -97,14 +122,17 @@ const baseURL = import.meta.env.VITE_API_BASE_URL || (window.location.hostname =
         if (!registrationType) return setError("Please select a registration type");
         try {
             setActionLoading(true); setError(null);
-            const res = await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/business/registration-type`, 
-                { registrationType },
-                { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, withCredentials: true }
-            );
+            const res = publicMode
+                ? await apiSetPublicRegistrationType(publicConfig.sessionToken, registrationType)
+                : await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/business/registration-type`, 
+                    { registrationType },
+                    { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, withCredentials: true }
+                );
             setBusinessState(res.data.businessDetails);
             // Auto-trigger Udyam check in background as soon as registration type is selected
             checkUdyamPan(); 
         } catch (err) {
+            if (publicMode && publicConfig?.onSessionError?.(err)) return;
             setError(err.response?.data?.message || err.message);
             setActionLoading(false);
         } 
@@ -113,12 +141,15 @@ const baseURL = import.meta.env.VITE_API_BASE_URL || (window.location.hostname =
     const checkUdyamPan = async () => {
         try {
             setActionLoading(true); setError(null);
-            const res = await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/business/udyam/pan-check`, 
-                {},
-                { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, withCredentials: true }
-            );
+            const res = publicMode
+                ? await apiCheckPublicUdyamPan(publicConfig.sessionToken)
+                : await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/business/udyam/pan-check`, 
+                    {},
+                    { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, withCredentials: true }
+                );
             setBusinessState(res.data.businessDetails);
         } catch (err) {
+            if (publicMode && publicConfig?.onSessionError?.(err)) return;
             setError(err.response?.data?.message || err.message);
         } finally { setActionLoading(false); }
     };
@@ -141,15 +172,18 @@ const baseURL = import.meta.env.VITE_API_BASE_URL || (window.location.hostname =
         try {
             setActionLoading(true); setError(null);
             
-            const res = await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/business/udyam/send-otp`, 
-                { udyamNumber: udyamNumberInput, mobileNumber: mobileNumberInput },
-                { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, withCredentials: true }
-            );
+            const res = publicMode
+                ? await apiSendPublicUdyamOtp(publicConfig.sessionToken, udyamNumberInput, mobileNumberInput)
+                : await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/business/udyam/send-otp`, 
+                    { udyamNumber: udyamNumberInput, mobileNumber: mobileNumberInput },
+                    { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, withCredentials: true }
+                );
             const clientId = res.data.result.data.client_id;
             setUdyamClientId(clientId);
             
             setUdyamOtpSent(true);
         } catch (err) {
+            if (publicMode && publicConfig?.onSessionError?.(err)) return;
             setError(err.response?.data?.message || err.message);
         } finally { setActionLoading(false); }
     };
@@ -158,12 +192,15 @@ const baseURL = import.meta.env.VITE_API_BASE_URL || (window.location.hostname =
         if (!udyamOtpInput) return setError("Please enter OTP");
         try {
             setActionLoading(true); setError(null);
-            const res = await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/business/udyam/verify`, 
-                { clientId: udyamClientId, otp: udyamOtpInput },
-                { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, withCredentials: true }
-            );
+            const res = publicMode
+                ? await apiVerifyPublicUdyam(publicConfig.sessionToken, udyamClientId, udyamOtpInput)
+                : await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/business/udyam/verify`, 
+                    { clientId: udyamClientId, otp: udyamOtpInput },
+                    { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, withCredentials: true }
+                );
             setBusinessState(res.data.businessDetails);
         } catch (err) {
+            if (publicMode && publicConfig?.onSessionError?.(err)) return;
             setError(err.response?.data?.message || err.message);
         } finally { setActionLoading(false); }
     };
@@ -180,12 +217,15 @@ const baseURL = import.meta.env.VITE_API_BASE_URL || (window.location.hostname =
 
         try {
             setActionLoading(true); setError(null);
-            const res = await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/business/udyam/declaration`, 
-                { type, selectedUnit },
-                { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, withCredentials: true }
-            );
+            const res = publicMode
+                ? await apiSubmitPublicUdyamDeclaration(publicConfig.sessionToken, { type, selectedUnit })
+                : await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/business/udyam/declaration`, 
+                    { type, selectedUnit },
+                    { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, withCredentials: true }
+                );
             setBusinessState(res.data.businessDetails);
         } catch (err) {
+            if (publicMode && publicConfig?.onSessionError?.(err)) return;
             setError(err.response?.data?.message || err.message);
         } finally { setActionLoading(false); }
     };
@@ -193,12 +233,15 @@ const baseURL = import.meta.env.VITE_API_BASE_URL || (window.location.hostname =
     const checkGstPan = async () => {
         try {
             setActionLoading(true); setError(null);
-            const res = await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/business/gst/pan-check`, 
-                {},
-                { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, withCredentials: true }
-            );
+            const res = publicMode
+                ? await apiCheckPublicGstPan(publicConfig.sessionToken)
+                : await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/business/gst/pan-check`, 
+                    {},
+                    { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, withCredentials: true }
+                );
             setBusinessState(res.data.businessDetails);
         } catch (err) {
+            if (publicMode && publicConfig?.onSessionError?.(err)) return;
             setError(err.response?.data?.message || err.message);
         } finally { setActionLoading(false); }
     };
@@ -207,12 +250,15 @@ const baseURL = import.meta.env.VITE_API_BASE_URL || (window.location.hostname =
         if (!gstin) return setError("Please select/enter GSTIN");
         try {
             setActionLoading(true); setError(null);
-            const res = await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/business/gst/verify`, 
-                { gstin },
-                { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, withCredentials: true }
-            );
+            const res = publicMode
+                ? await apiVerifyPublicGst(publicConfig.sessionToken, gstin)
+                : await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/business/gst/verify`, 
+                    { gstin },
+                    { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, withCredentials: true }
+                );
             setBusinessState(res.data.businessDetails);
         } catch (err) {
+            if (publicMode && publicConfig?.onSessionError?.(err)) return;
             setError(err.response?.data?.message || err.message);
         } finally { setActionLoading(false); }
     };
@@ -221,14 +267,21 @@ const baseURL = import.meta.env.VITE_API_BASE_URL || (window.location.hostname =
         if (!gstDeclarationAccepted) return setError("Please accept the declaration to continue.");
         try {
             setActionLoading(true); setError(null);
-            const res = await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/business/gst/declaration`, 
-                { type },
-                { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, withCredentials: true }
-            );
+            const res = publicMode
+                ? await apiSubmitPublicGstDeclaration(publicConfig.sessionToken, { type })
+                : await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/business/gst/declaration`, 
+                    { type },
+                    { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, withCredentials: true }
+                );
             setBusinessState(res.data.businessDetails);
             // Workflow complete, move to Bank
-            navigate('/admin/add_channel_partner_bank', { state: { mobile, email, pan, aadhaar, channelPartnerId } });
+            if (publicMode && publicConfig?.onStageNavigate) {
+                publicConfig.onStageNavigate('bank', { mobile, email, pan, aadhaar, channelPartnerId });
+            } else {
+                navigate('/admin/add_channel_partner_bank', { state: { mobile, email, pan, aadhaar, channelPartnerId } });
+            }
         } catch (err) {
+            if (publicMode && publicConfig?.onSessionError?.(err)) return;
             setError(err.response?.data?.message || err.message);
         } finally { setActionLoading(false); }
     };
@@ -237,14 +290,21 @@ const baseURL = import.meta.env.VITE_API_BASE_URL || (window.location.hostname =
         if (!solePropModalCheckbox) return setError("Please check the box to continue.");
         try {
             setActionLoading(true); setError(null);
-            const res = await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/business/gst/declaration`, 
-                { type: "NOT_REGISTERED", inactiveContinueAs: solePropOption },
-                { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, withCredentials: true }
-            );
+            const res = publicMode
+                ? await apiSubmitPublicGstDeclaration(publicConfig.sessionToken, { type: "NOT_REGISTERED", inactiveContinueAs: solePropOption })
+                : await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/business/gst/declaration`, 
+                    { type: "NOT_REGISTERED", inactiveContinueAs: solePropOption },
+                    { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, withCredentials: true }
+                );
             setBusinessState(res.data.businessDetails);
             setShowSolePropModal(false);
-            navigate('/admin/add_channel_partner_bank', { state: { mobile, email, pan, aadhaar, channelPartnerId } });
+            if (publicMode && publicConfig?.onStageNavigate) {
+                publicConfig.onStageNavigate('bank', { mobile, email, pan, aadhaar, channelPartnerId });
+            } else {
+                navigate('/admin/add_channel_partner_bank', { state: { mobile, email, pan, aadhaar, channelPartnerId } });
+            }
         } catch (err) {
+            if (publicMode && publicConfig?.onSessionError?.(err)) return;
             setError(err.response?.data?.message || err.message);
         } finally { setActionLoading(false); }
     };
@@ -275,17 +335,21 @@ const baseURL = import.meta.env.VITE_API_BASE_URL || (window.location.hostname =
     });
 
     return (
-        <div className="px-6 py-6 bg-white rounded shadow min-h-screen">
-            <div className="flex gap-2 items-center pb-4 border-b-2 mb-6">
-                <div className="w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center font-bold text-gray-600">
-                    CP
-                </div>
-                <h1 className="text-2xl font-bold">Add Channel Partner - Business Verification</h1>
-            </div>
+        <div className={publicMode ? '' : 'px-6 py-6 bg-white rounded shadow min-h-screen'}>
+            {!publicMode && (
+                <>
+                    <div className="flex gap-2 items-center pb-4 border-b-2 mb-6">
+                        <div className="w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center font-bold text-gray-600">
+                            CP
+                        </div>
+                        <h1 className="text-2xl font-bold">Add Channel Partner - Business Verification</h1>
+                    </div>
 
-            <ChannelPartnerStepper currentStage={4} />
+                    <ChannelPartnerStepper currentStage={4} />
+                </>
+            )}
 
-            <div className="mt-16 bg-gray-50 p-6 rounded shadow border max-w-4xl mx-auto space-y-6">
+            <div className={`${publicMode ? 'mt-4' : 'mt-16'} bg-gray-50 p-6 rounded shadow border max-w-4xl mx-auto space-y-6`}>
                 {error && <div className="bg-red-100 text-red-700 p-3 rounded">{error}</div>}
 
                 {/* STEP 1: Registration Type */}
@@ -681,7 +745,13 @@ const baseURL = import.meta.env.VITE_API_BASE_URL || (window.location.hostname =
                         )}
                         <div className="flex justify-between items-center bg-green-100 p-3 rounded border border-green-300">
                             <span className="text-green-800 font-semibold">Business Verification Completed Successfully!</span>
-                            <Button onClick={() => navigate('/admin/add_channel_partner_bank', { state: { mobile, email, pan, aadhaar, channelPartnerId } })}>
+                            <Button onClick={() => {
+                                if (publicMode && publicConfig?.onStageNavigate) {
+                                    publicConfig.onStageNavigate('bank', { mobile, email, pan, aadhaar, channelPartnerId });
+                                } else {
+                                    navigate('/admin/add_channel_partner_bank', { state: { mobile, email, pan, aadhaar, channelPartnerId } });
+                                }
+                            }}>
                                 Proceed to Bank Verification
                             </Button>
                         </div>
@@ -692,7 +762,13 @@ const baseURL = import.meta.env.VITE_API_BASE_URL || (window.location.hostname =
                 <div className="mt-8 pt-4 border-t border-gray-200 flex justify-between items-center">
                     <Button 
                         variant="outline"
-                        onClick={() => navigate('/admin/add_channel_partner_aadhaar', { state: { mobile, email, channelPartnerId, pan, authPan: location.state?.authPan } })}
+                        onClick={() => {
+                            if (publicMode && publicConfig?.onStageNavigate) {
+                                publicConfig.onStageNavigate('aadhaar', { mobile, email, channelPartnerId, pan, authPan: location.state?.authPan });
+                            } else {
+                                navigate('/admin/add_channel_partner_aadhaar', { state: { mobile, email, channelPartnerId, pan, authPan: location.state?.authPan } });
+                            }
+                        }}
                         className="px-8"
                     >
                         Back

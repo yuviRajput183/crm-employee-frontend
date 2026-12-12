@@ -10,41 +10,55 @@ import {
     apiVerifyEmailOtp,
     apiGetVerificationStatus
 } from '@/services/channelPartner.api';
+import {
+    apiSendPublicOtp,
+    apiVerifyPublicOtp,
+    apiGetPublicStatusByMobile,
+} from '@/services/channelPartnerInvitation.api';
 import ChannelPartnerStepper from './components/ChannelPartnerStepper';
 
-const AddChannelPartnerVerification = () => {
+const AddChannelPartnerVerification = ({ publicMode = false, publicConfig = null }) => {
     const navigate = useNavigate();
+    const initSession = publicMode ? publicConfig?.sessionState : null;
 
     // Channel Partner Identifier
-    const [channelPartnerId, setChannelPartnerId] = useState('');
+    const [channelPartnerId, setChannelPartnerId] = useState(initSession?.channelPartnerId || '');
 
     // State for Mobile Verification
-    const [mobile, setMobile] = useState('');
+    const [mobile, setMobile] = useState(initSession?.mobile || '');
     const [mobileOtp, setMobileOtp] = useState('');
-    const [isMobileOtpSent, setIsMobileOtpSent] = useState(false);
-    const [isMobileVerified, setIsMobileVerified] = useState(false);
+    const [isMobileOtpSent, setIsMobileOtpSent] = useState(Boolean(initSession?.isMobileOtpSent));
+    const [isMobileVerified, setIsMobileVerified] = useState(Boolean(initSession?.mobileVerified));
     const [mobileError, setMobileError] = useState('');
     const [isSendingMobile, setIsSendingMobile] = useState(false);
     const [isVerifyingMobile, setIsVerifyingMobile] = useState(false);
     
     // Timers for Mobile
-    const [mobileExpiryTime, setMobileExpiryTime] = useState(null);
-    const [mobileResendTime, setMobileResendTime] = useState(null);
+    const [mobileExpiryTime, setMobileExpiryTime] = useState(
+        initSession?.mobileOtpExpiresAt ? new Date(initSession.mobileOtpExpiresAt).getTime() : null
+    );
+    const [mobileResendTime, setMobileResendTime] = useState(
+        initSession?.mobileResendAvailableAt ? new Date(initSession.mobileResendAvailableAt).getTime() : null
+    );
     const [mobileExpiryTimer, setMobileExpiryTimer] = useState(0);
     const [mobileResendTimer, setMobileResendTimer] = useState(0);
 
     // State for Email Verification
-    const [email, setEmail] = useState('');
+    const [email, setEmail] = useState(initSession?.email || '');
     const [emailOtp, setEmailOtp] = useState('');
-    const [isEmailOtpSent, setIsEmailOtpSent] = useState(false);
-    const [isEmailVerified, setIsEmailVerified] = useState(false);
+    const [isEmailOtpSent, setIsEmailOtpSent] = useState(Boolean(initSession?.isEmailOtpSent));
+    const [isEmailVerified, setIsEmailVerified] = useState(Boolean(initSession?.emailVerified));
     const [emailError, setEmailError] = useState('');
     const [isSendingEmail, setIsSendingEmail] = useState(false);
     const [isVerifyingEmail, setIsVerifyingEmail] = useState(false);
     
     // Timers for Email
-    const [emailExpiryTime, setEmailExpiryTime] = useState(null);
-    const [emailResendTime, setEmailResendTime] = useState(null);
+    const [emailExpiryTime, setEmailExpiryTime] = useState(
+        initSession?.emailOtpExpiresAt ? new Date(initSession.emailOtpExpiresAt).getTime() : null
+    );
+    const [emailResendTime, setEmailResendTime] = useState(
+        initSession?.emailResendAvailableAt ? new Date(initSession.emailResendAvailableAt).getTime() : null
+    );
     const [emailExpiryTimer, setEmailExpiryTimer] = useState(0);
     const [emailResendTimer, setEmailResendTimer] = useState(0);
 
@@ -82,17 +96,19 @@ const AddChannelPartnerVerification = () => {
         return () => clearInterval(interval);
     }, [mobileExpiryTime, mobileResendTime, emailExpiryTime, emailResendTime]);
 
-    const [currentStage, setCurrentStage] = useState(1);
-    const [partnerDetails, setPartnerDetails] = useState({});
+    const [currentStage, setCurrentStage] = useState(initSession?.currentStage || 1);
+    const [partnerDetails, setPartnerDetails] = useState(initSession || {});
 
     // On mobile input blur (or manual trigger), try fetching status
     const handleMobileBlur = async () => {
         if (!mobile || mobile.length < 10) return;
         try {
-            const res = await apiGetVerificationStatus(mobile);
+            const res = publicMode
+                ? await apiGetPublicStatusByMobile(publicConfig.sessionToken, mobile)
+                : await apiGetVerificationStatus(mobile);
             if (res.data.success) {
                 const data = res.data;
-                setChannelPartnerId(data.channelPartnerId);
+                if (data.channelPartnerId) setChannelPartnerId(data.channelPartnerId);
                 setIsMobileVerified(data.mobileVerified);
                 setIsEmailVerified(data.emailVerified);
                 if (data.email) setEmail(data.email);
@@ -116,11 +132,16 @@ const AddChannelPartnerVerification = () => {
                 }
 
                 if (data.mobileVerified) {
-                    setMobileError("Mobile number recognized. Resuming Channel Partner onboarding...");
+                    setMobileError(data.message || "Mobile number recognized. Resuming Channel Partner onboarding...");
                 }
             }
         } catch (error) {
-            // Channel partner probably not found yet, which is fine
+            if (publicMode) {
+                if (publicConfig?.onSessionError?.(error)) return;
+                if (error?.response?.status === 409) {
+                    setMobileError(error?.response?.data?.message || "This mobile number is already registered with another Channel Partner.");
+                }
+            }
         }
     };
 
@@ -139,11 +160,18 @@ const AddChannelPartnerVerification = () => {
         setMobileError('');
         setIsSendingMobile(true);
         try {
-            const res = await apiSendWhatsAppOtp(mobile);
+            const res = publicMode
+                ? await apiSendPublicOtp(publicConfig.sessionToken, {
+                    channel: "mobile",
+                    purpose: "channel_partner_mobile",
+                    mobile,
+                })
+                : await apiSendWhatsAppOtp(mobile);
             const data = res.data;
             if (data.existingChannelPartner && data.mobileVerified) {
                 setIsMobileVerified(true);
-                setChannelPartnerId(data.channelPartnerId);
+                if (data.channelPartnerId) setChannelPartnerId(data.channelPartnerId);
+                if (data.email) setEmail(data.email);
                 if (data.emailVerified) setIsEmailVerified(true);
                 if (data.currentStage) setCurrentStage(data.currentStage);
                 setPartnerDetails(data);
@@ -152,12 +180,13 @@ const AddChannelPartnerVerification = () => {
             }
 
             setIsMobileOtpSent(true);
-            setChannelPartnerId(data.channelPartnerId);
+            if (data.channelPartnerId) setChannelPartnerId(data.channelPartnerId);
             setMobileExpiryTime(new Date(data.otpExpiresAt).getTime());
             setMobileResendTime(new Date(data.resendAvailableAt).getTime());
             setMobileOtp('');
             setMobileError(''); // clear any resume messages
         } catch (error) {
+            if (publicMode && publicConfig?.onSessionError?.(error)) return;
             if (error.response?.data?.code === "OTP_RESEND_COOLDOWN") {
                 setMobileResendTime(new Date(error.response.data.resendAvailableAt).getTime());
             }
@@ -175,11 +204,21 @@ const AddChannelPartnerVerification = () => {
         setMobileError('');
         setIsVerifyingMobile(true);
         try {
-            await apiVerifyWhatsAppOtp(mobile, mobileOtp);
+            if (publicMode) {
+                await apiVerifyPublicOtp(publicConfig.sessionToken, {
+                    channel: "mobile",
+                    purpose: "channel_partner_mobile",
+                    mobile,
+                    otp: mobileOtp,
+                });
+            } else {
+                await apiVerifyWhatsAppOtp(mobile, mobileOtp);
+            }
             setIsMobileVerified(true);
             setMobileExpiryTime(null);
             setMobileResendTime(null);
         } catch (error) {
+            if (publicMode && publicConfig?.onSessionError?.(error)) return;
             setMobileError(error?.response?.data?.message || 'Invalid OTP. Please try again.');
         } finally {
             setIsVerifyingMobile(false);
@@ -195,9 +234,16 @@ const AddChannelPartnerVerification = () => {
         setEmailError('');
         setIsSendingEmail(true);
         try {
-            const res = await apiSendEmailOtp(mobile, email);
+            const res = publicMode
+                ? await apiSendPublicOtp(publicConfig.sessionToken, {
+                    channel: "email",
+                    purpose: "channel_partner_email",
+                    mobile,
+                    email,
+                })
+                : await apiSendEmailOtp(mobile, email);
             const data = res.data;
-            if (data.existingChannelPartner && data.emailVerified) {
+            if (!publicMode && data.existingChannelPartner && data.emailVerified) {
                 setIsEmailVerified(true);
                 setEmailError(data.message);
                 return;
@@ -208,6 +254,7 @@ const AddChannelPartnerVerification = () => {
             setEmailResendTime(new Date(data.resendAvailableAt).getTime());
             setEmailOtp('');
         } catch (error) {
+            if (publicMode && publicConfig?.onSessionError?.(error)) return;
             if (error.response?.data?.code === "OTP_RESEND_COOLDOWN") {
                 setEmailResendTime(new Date(error.response.data.resendAvailableAt).getTime());
             }
@@ -225,11 +272,26 @@ const AddChannelPartnerVerification = () => {
         setEmailError('');
         setIsVerifyingEmail(true);
         try {
-            await apiVerifyEmailOtp(mobile, email, emailOtp);
+            const res = publicMode
+                ? await apiVerifyPublicOtp(publicConfig.sessionToken, {
+                    channel: "email",
+                    purpose: "channel_partner_email",
+                    mobile,
+                    email,
+                    otp: emailOtp,
+                })
+                : await apiVerifyEmailOtp(mobile, email, emailOtp);
+            if (res?.data?.channelPartnerId) {
+                setChannelPartnerId(res.data.channelPartnerId);
+            }
+            if (res?.data?.currentStage) {
+                setCurrentStage(res.data.currentStage);
+            }
             setIsEmailVerified(true);
             setEmailExpiryTime(null);
             setEmailResendTime(null);
         } catch (error) {
+            if (publicMode && publicConfig?.onSessionError?.(error)) return;
             setEmailError(error?.response?.data?.message || 'Invalid OTP. Please try again.');
         } finally {
             setIsVerifyingEmail(false);
@@ -238,6 +300,43 @@ const AddChannelPartnerVerification = () => {
 
     const handleProceed = () => {
         if (isMobileVerified && isEmailVerified) {
+            if (publicMode && publicConfig?.onStageNavigate) {
+                let targetStage = 'pan';
+                switch (currentStage) {
+                    case 1:
+                    case 2:
+                    case 3:
+                        targetStage = 'pan';
+                        break;
+                    case 4:
+                        targetStage = 'aadhaar';
+                        break;
+                    case 5:
+                        targetStage = 'business';
+                        break;
+                    case 6:
+                        targetStage = 'bank';
+                        break;
+                    case 7:
+                        targetStage = 'documents';
+                        break;
+                    case 8:
+                        targetStage = 'documents_review';
+                        break;
+                    case 9:
+                        targetStage = 'agreement';
+                        break;
+                    case 10:
+                        targetStage = 'code_creation';
+                        break;
+                    default:
+                        targetStage = 'pan';
+                        break;
+                }
+                publicConfig.onStageNavigate(targetStage, { ...partnerDetails, mobile, email, channelPartnerId });
+                return;
+            }
+
             let nextRoute = '/admin/add_channel_partner';
             
             // Note: In backend, currentStage signifies what has been COMPLETED.
@@ -266,17 +365,21 @@ const AddChannelPartnerVerification = () => {
     };
 
     return (
-        <div className="px-6 py-6 bg-white rounded shadow min-h-screen">
-            <div className="flex gap-2 items-center pb-4 border-b-2 mb-6">
-                <div className="w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center font-bold text-gray-600">
-                    CP
-                </div>
-                <h1 className="text-2xl font-bold">Add Channel Partner</h1>
-            </div>
+        <div className={publicMode ? '' : 'px-6 py-6 bg-white rounded shadow min-h-screen'}>
+            {!publicMode && (
+                <>
+                    <div className="flex gap-2 items-center pb-4 border-b-2 mb-6">
+                        <div className="w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center font-bold text-gray-600">
+                            CP
+                        </div>
+                        <h1 className="text-2xl font-bold">Add Channel Partner</h1>
+                    </div>
 
-            <ChannelPartnerStepper currentStage={1} />
+                    <ChannelPartnerStepper currentStage={1} />
+                </>
+            )}
 
-            <div className="mt-16 bg-gray-50 p-6 rounded shadow border max-w-2xl mx-auto">
+            <div className={`${publicMode ? 'mt-4' : 'mt-16'} bg-gray-50 p-6 rounded shadow border max-w-2xl mx-auto`}>
                 <h2 className="text-xl font-semibold mb-2">Verify Channel Partner</h2>
                 <p className="text-gray-600 mb-6">Please verify the mobile number and email address before adding a new channel partner.</p>
 
@@ -412,13 +515,15 @@ const AddChannelPartnerVerification = () => {
                 </div>
 
                 <div className="mt-8 pt-4 border-t border-gray-200 flex justify-between items-center">
-                    <Button 
-                        variant="outline"
-                        onClick={() => navigate('/admin/list_channel_partner')}
-                        className="px-8"
-                    >
-                        Back
-                    </Button>
+                    {!publicMode ? (
+                        <Button 
+                            variant="outline"
+                            onClick={() => navigate('/admin/list_channel_partner')}
+                            className="px-8"
+                        >
+                            Back
+                        </Button>
+                    ) : <div />}
                     <Button 
                         onClick={handleProceed} 
                         disabled={!isMobileVerified || !isEmailVerified}

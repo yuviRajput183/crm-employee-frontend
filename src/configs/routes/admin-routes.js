@@ -532,6 +532,16 @@ export const adminRoutes = [
         component: lazy(() => import('@/pages/admin/channelPartner/ReviewAgreementDetails'))
     },
     {
+        path: "channel_partner_invitations",
+        name: "Channel Partner Invitation Links",
+        component: lazy(() => import('@/pages/admin/channelPartner/InvitationLinks'))
+    },
+    {
+        path: "channel_partner_invitations/:id",
+        name: "Channel Partner Invitation Details",
+        component: lazy(() => import('@/pages/admin/channelPartner/InvitationLinkDetails'))
+    },
+    {
         path: "cibil-reports/transunion",
         name: "TransUnion Report",
         component: lazy(() => import('@/pages/admin/cibilReports/TransUnion'))

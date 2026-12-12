@@ -5,11 +5,16 @@ import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/alert';
 import ChannelPartnerStepper from './components/ChannelPartnerStepper';
 import EsignButton from '@/components/shared/EsignButton';
+import {
+    apiGeneratePublicAgreement,
+    apiDownloadPublicAgreement,
+    apiGetPublicActiveEsign,
+} from '@/services/channelPartnerInvitation.api';
 
-const AddChannelPartnerAgreement = () => {
+const AddChannelPartnerAgreement = ({ publicMode = false, publicConfig = null }) => {
     const location = useLocation();
     const navigate = useNavigate();
-    const previousState = location.state || {};
+    const previousState = publicMode ? (publicConfig?.sessionState || {}) : (location.state || {});
     const channelPartnerId = previousState.channelPartnerId;
     
     const [userEsignSigned, setUserEsignSigned] = useState(false);
@@ -20,12 +25,29 @@ const AddChannelPartnerAgreement = () => {
 
     useEffect(() => {
         if (!channelPartnerId) {
-            navigate('/admin/list_channel_partner');
+            if (publicMode && publicConfig?.onStageNavigate) {
+                publicConfig.onStageNavigate('verification');
+            } else {
+                navigate('/admin/list_channel_partner');
+            }
             return;
         }
 
         const fetchStatuses = async () => {
             try {
+                if (publicMode) {
+                    const pubRes = await apiGetPublicActiveEsign(publicConfig.sessionToken);
+                    if (pubRes.data?.success && pubRes.data?.data) {
+                        if (pubRes.data.data.userEsign?.status === "SIGNED") {
+                            setUserEsignSigned(true);
+                        }
+                        if (pubRes.data.data.adminSigned) {
+                            setAdminEsignSigned(true);
+                        }
+                    }
+                    return;
+                }
+
                 // Fetch User eSign status
                 const userRes = await axios.get(`${baseURL}/esign/channel-partners/${channelPartnerId}/active`, {
                     headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
@@ -59,17 +81,21 @@ const AddChannelPartnerAgreement = () => {
     }, [channelPartnerId, navigate, baseURL]);
 
     return (
-        <div className="px-6 py-6 bg-white rounded shadow min-h-screen">
-            <div className="flex gap-2 items-center pb-4 border-b-2 mb-6">
-                <div className="w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center font-bold text-gray-600">
-                    CP
-                </div>
-                <h1 className="text-2xl font-bold">Add Channel Partner - Agreement Generation</h1>
-            </div>
+        <div className={publicMode ? '' : 'px-6 py-6 bg-white rounded shadow min-h-screen'}>
+            {!publicMode && (
+                <>
+                    <div className="flex gap-2 items-center pb-4 border-b-2 mb-6">
+                        <div className="w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center font-bold text-gray-600">
+                            CP
+                        </div>
+                        <h1 className="text-2xl font-bold">Add Channel Partner - Agreement Generation</h1>
+                    </div>
 
-            <ChannelPartnerStepper currentStage={8} />
+                    <ChannelPartnerStepper currentStage={8} />
+                </>
+            )}
 
-            <div className="mt-16 max-w-4xl mx-auto">
+            <div className={`${publicMode ? 'mt-4' : 'mt-16'} max-w-4xl mx-auto`}>
                 <h2 className="text-xl font-bold mb-6">Generate and Sign Agreement</h2>
 
                 <Alert className="bg-blue-50 text-blue-800 border-blue-300 py-6 mb-6 flex flex-col sm:flex-row items-center justify-between gap-4">
@@ -87,17 +113,23 @@ const AddChannelPartnerAgreement = () => {
                                 onClick={async () => {
                                     try {
                                         // 1. Generate Agreement
-                                        await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/agreement/generate`, {}, {
-                                            headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-                                            withCredentials: true
-                                        });
+                                        if (publicMode) {
+                                            await apiGeneratePublicAgreement(publicConfig.sessionToken);
+                                        } else {
+                                            await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/agreement/generate`, {}, {
+                                                headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+                                                withCredentials: true
+                                            });
+                                        }
                                         
                                         // 2. Download Agreement
-                                        const downloadRes = await axios.get(`${baseURL}/channel-partners/${channelPartnerId}/agreement/download`, {
-                                            headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-                                            responseType: 'blob',
-                                            withCredentials: true
-                                        });
+                                        const downloadRes = publicMode
+                                            ? await apiDownloadPublicAgreement(publicConfig.sessionToken)
+                                            : await axios.get(`${baseURL}/channel-partners/${channelPartnerId}/agreement/download`, {
+                                                headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+                                                responseType: 'blob',
+                                                withCredentials: true
+                                            });
                                         const url = window.URL.createObjectURL(new Blob([downloadRes.data]));
                                         const link = document.createElement('a');
                                         link.href = url;
@@ -118,11 +150,13 @@ const AddChannelPartnerAgreement = () => {
                             <Button 
                                 onClick={async () => {
                                     try {
-                                        const downloadRes = await axios.get(`${baseURL}/channel-partners/${channelPartnerId}/agreement/download`, {
-                                            headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-                                            responseType: 'blob',
-                                            withCredentials: true
-                                        });
+                                        const downloadRes = publicMode
+                                            ? await apiDownloadPublicAgreement(publicConfig.sessionToken)
+                                            : await axios.get(`${baseURL}/channel-partners/${channelPartnerId}/agreement/download`, {
+                                                headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+                                                responseType: 'blob',
+                                                withCredentials: true
+                                            });
                                         const url = window.URL.createObjectURL(new Blob([downloadRes.data]));
                                         const link = document.createElement('a');
                                         link.href = url;
@@ -149,6 +183,8 @@ const AddChannelPartnerAgreement = () => {
                             channelPartnerId={channelPartnerId} 
                             hideContinueButton={true}
                             hideDownloadButton={true}
+                            publicMode={publicMode}
+                            publicConfig={publicConfig}
                         />
                     </div>
                 )}
@@ -163,7 +199,13 @@ const AddChannelPartnerAgreement = () => {
                 <div className="mt-8 pt-4 border-t border-gray-200 flex justify-between items-center">
                     <Button 
                         variant="outline"
-                        onClick={() => navigate('/admin/add_channel_partner_documents_review', { state: previousState })}
+                        onClick={() => {
+                            if (publicMode && publicConfig?.onStageNavigate) {
+                                publicConfig.onStageNavigate('documents_review', previousState);
+                            } else {
+                                navigate('/admin/add_channel_partner_documents_review', { state: previousState });
+                            }
+                        }}
                         className="px-8"
                     >
                         Back
@@ -172,9 +214,13 @@ const AddChannelPartnerAgreement = () => {
                     {adminEsignSigned && (
                         <Button
                             onClick={() => {
-                                navigate('/admin/add_channel_partner_code_creation', {
-                                    state: { ...previousState, agreementUrl: adminEsignDocUrl }
-                                });
+                                if (publicMode && publicConfig?.onStageNavigate) {
+                                    publicConfig.onStageNavigate('code_creation', { ...previousState, agreementUrl: adminEsignDocUrl });
+                                } else {
+                                    navigate('/admin/add_channel_partner_code_creation', {
+                                        state: { ...previousState, agreementUrl: adminEsignDocUrl }
+                                    });
+                                }
                             }}
                             className="px-8 bg-blue-600 hover:bg-blue-700 text-white"
                         >

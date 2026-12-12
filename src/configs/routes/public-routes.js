@@ -10,5 +10,10 @@ export const publicRoutes = [
         path: "sign-in",
         name: "Sign In",
         component: lazy(() => import('@/pages/auth/SignIn'))
+    },
+    {
+        path: "cp-register/:token",
+        name: "Channel Partner Registration",
+        component: lazy(() => import('@/pages/public/PublicChannelPartnerRegistration'))
     }
 ]

@@ -5,11 +5,15 @@ import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/alert';
 import ChannelPartnerStepper from './components/ChannelPartnerStepper';
 import { Trash2, Download } from 'lucide-react';
+import {
+    apiGetPublicPartner,
+    apiUploadPublicDocuments,
+} from '@/services/channelPartnerInvitation.api';
 
-const AddChannelPartnerDocuments = () => {
+const AddChannelPartnerDocuments = ({ publicMode = false, publicConfig = null }) => {
     const location = useLocation();
     const navigate = useNavigate();
-    const previousState = location.state || {};
+    const previousState = publicMode ? (publicConfig?.sessionState || {}) : (location.state || {});
     const channelPartnerId = previousState.channelPartnerId;
     const baseURL = import.meta.env.VITE_API_BASE_URL || (window.location.hostname === 'localhost' ? 'http://localhost:3000/api/v1' : window.location.origin + '/api/v1');
 
@@ -45,16 +49,22 @@ const AddChannelPartnerDocuments = () => {
 
     useEffect(() => {
         if (!channelPartnerId) {
-            navigate('/admin/list_channel_partner');
+            if (publicMode && publicConfig?.onStageNavigate) {
+                publicConfig.onStageNavigate('verification');
+            } else {
+                navigate('/admin/list_channel_partner');
+            }
             return;
         }
         
         const fetchDetails = async () => {
             try {
-                const res = await axios.get(`${baseURL}/channel-partners/${channelPartnerId}`, {
-                    headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-                    withCredentials: true
-                });
+                const res = publicMode
+                    ? await apiGetPublicPartner(publicConfig.sessionToken)
+                    : await axios.get(`${baseURL}/channel-partners/${channelPartnerId}`, {
+                        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+                        withCredentials: true
+                    });
                 
                 const cp = res.data.data;
                 setPartnerDetails(cp);
@@ -156,19 +166,25 @@ const AddChannelPartnerDocuments = () => {
                 [docKey]: { ...prev[docKey], isUploading: true } 
             }));
 
-            await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/documents`, formData, {
-                headers: { 
-                    'Authorization': `Bearer ${localStorage.getItem('token')}`,
-                    'Content-Type': 'multipart/form-data'
-                },
-                withCredentials: true
-            });
+            if (publicMode) {
+                await apiUploadPublicDocuments(publicConfig.sessionToken, formData);
+            } else {
+                await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/documents`, formData, {
+                    headers: { 
+                        'Authorization': `Bearer ${localStorage.getItem('token')}`,
+                        'Content-Type': 'multipart/form-data'
+                    },
+                    withCredentials: true
+                });
+            }
 
             // Refetch to get the updated URL from backend
-            const res = await axios.get(`${baseURL}/channel-partners/${channelPartnerId}`, {
-                headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-                withCredentials: true
-            });
+            const res = publicMode
+                ? await apiGetPublicPartner(publicConfig.sessionToken)
+                : await axios.get(`${baseURL}/channel-partners/${channelPartnerId}`, {
+                    headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+                    withCredentials: true
+                });
             const cp = res.data.data;
             setPartnerDetails(cp);
             if (cp.documents && cp.documents.docStates) {
@@ -183,6 +199,7 @@ const AddChannelPartnerDocuments = () => {
             });
             
         } catch (err) {
+            if (publicMode && publicConfig?.onSessionError?.(err)) return;
             setError(err.response?.data?.message || err.message || `Upload failed for document.`);
             setDocStates(prev => ({ 
                 ...prev, 
@@ -220,13 +237,15 @@ const AddChannelPartnerDocuments = () => {
             });
             formData.append('isFinalSubmit', 'true');
 
-            await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/documents`, formData, {
-                headers: { 
-                    'Authorization': `Bearer ${localStorage.getItem('token')}`,
-                    'Content-Type': 'multipart/form-data'
-                },
-                withCredentials: true
-            });
+            const res = publicMode
+                ? await apiUploadPublicDocuments(publicConfig.sessionToken, formData)
+                : await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/documents`, formData, {
+                    headers: { 
+                        'Authorization': `Bearer ${localStorage.getItem('token')}`,
+                        'Content-Type': 'multipart/form-data'
+                    },
+                    withCredentials: true
+                });
 
             // Set local state to submitted so it locks immediately
             setStatus('SUBMITTED');
@@ -238,7 +257,18 @@ const AddChannelPartnerDocuments = () => {
                 }
             });
             setDocStates(updatedStates);
+
+            if (publicMode && publicConfig?.onStageNavigate) {
+                if (publicConfig?.onRegistrationCompleted && res?.data?.data) {
+                    publicConfig.onRegistrationCompleted(res.data.data);
+                }
+                publicConfig.onStageNavigate('documents_review', {
+                    ...previousState,
+                    partnerDetails: { ...partnerDetails, documents: { ...(partnerDetails.documents || {}), status: 'SUBMITTED' } },
+                });
+            }
         } catch (err) {
+            if (publicMode && publicConfig?.onSessionError?.(err)) return;
             setError(err.response?.data?.message || err.message || 'Upload failed.');
             setStatus('DRAFT');
         }
@@ -247,17 +277,21 @@ const AddChannelPartnerDocuments = () => {
     const isLocked = status === 'SUBMITTING';
 
     return (
-        <div className="px-6 py-6 bg-white rounded shadow min-h-screen">
-            <div className="flex gap-2 items-center pb-4 border-b-2 mb-6">
-                <div className="w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center font-bold text-gray-600">
-                    CP
-                </div>
-                <h1 className="text-2xl font-bold">Add Channel Partner - Upload Documents</h1>
-            </div>
+        <div className={publicMode ? '' : 'px-6 py-6 bg-white rounded shadow min-h-screen'}>
+            {!publicMode && (
+                <>
+                    <div className="flex gap-2 items-center pb-4 border-b-2 mb-6">
+                        <div className="w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center font-bold text-gray-600">
+                            CP
+                        </div>
+                        <h1 className="text-2xl font-bold">Add Channel Partner - Upload Documents</h1>
+                    </div>
 
-            <ChannelPartnerStepper currentStage={6} />
+                    <ChannelPartnerStepper currentStage={6} />
+                </>
+            )}
 
-            <div className="mt-16 max-w-6xl mx-auto">
+            <div className={`${publicMode ? 'mt-4' : 'mt-16'} max-w-6xl mx-auto`}>
                 <div className="flex justify-between items-center mb-6">
                     <h2 className="text-xl font-bold">Document Upload</h2>
                 </div>
@@ -324,20 +358,38 @@ const AddChannelPartnerDocuments = () => {
                 <div className="flex justify-between items-center mt-4">
                     <Button 
                         variant="outline"
-                        onClick={() => navigate('/admin/add_channel_partner_bank', { state: previousState })}
+                        onClick={() => {
+                            if (publicMode && publicConfig?.onStageNavigate) {
+                                publicConfig.onStageNavigate('bank', previousState);
+                            } else {
+                                navigate('/admin/add_channel_partner_bank', { state: previousState });
+                            }
+                        }}
                         className="px-8 rounded-full"
                     >
                         Back
                     </Button>
                     {(status === 'SUBMITTED' || status === 'APPROVED') ? (
-                        <Button 
-                            onClick={() => navigate('/admin/add_channel_partner_documents_review', {
-                                state: { ...previousState, partnerDetails }
-                            })} 
-                            className="bg-green-600 hover:bg-green-700 text-white px-8 rounded-full"
-                        >
-                            Continue to Document Review
-                        </Button>
+                        !publicMode ? (
+                            <Button 
+                                onClick={() => navigate('/admin/add_channel_partner_documents_review', {
+                                    state: { ...previousState, partnerDetails }
+                                })} 
+                                className="bg-green-600 hover:bg-green-700 text-white px-8 rounded-full"
+                            >
+                                Continue to Document Review
+                            </Button>
+                        ) : (
+                            <Button
+                                onClick={() => publicConfig?.onStageNavigate?.('documents_review', {
+                                    ...previousState,
+                                    partnerDetails,
+                                })}
+                                className="bg-green-600 hover:bg-green-700 text-white px-8 rounded-full"
+                            >
+                                Continue to Document Review
+                            </Button>
+                        )
                     ) : (
                         <Button 
                             onClick={handlePreSubmit} 

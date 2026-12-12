@@ -4,28 +4,35 @@ import axios from 'axios';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/alert';
 import ChannelPartnerStepper from './components/ChannelPartnerStepper';
+import { apiGetPublicPartner } from '@/services/channelPartnerInvitation.api';
 
-const AddChannelPartnerDocumentsReview = () => {
+const AddChannelPartnerDocumentsReview = ({ publicMode = false, publicConfig = null }) => {
     const location = useLocation();
     const navigate = useNavigate();
-    const previousState = location.state || {};
+    const previousState = publicMode ? (publicConfig?.sessionState || {}) : (location.state || {});
     const channelPartnerId = previousState.channelPartnerId;
-    const [status, setStatus] = useState(previousState.documentStatus || 'SUBMITTED');
+    const [status, setStatus] = useState(previousState.partner?.documents?.status || previousState.documentStatus || 'SUBMITTED');
     
     const baseURL = import.meta.env.VITE_API_BASE_URL || (window.location.hostname === 'localhost' ? 'http://localhost:3000/api/v1' : window.location.origin + '/api/v1');
 
     useEffect(() => {
         if (!channelPartnerId) {
-            navigate('/admin/list_channel_partner');
+            if (publicMode && publicConfig?.onStageNavigate) {
+                publicConfig.onStageNavigate('verification');
+            } else {
+                navigate('/admin/list_channel_partner');
+            }
             return;
         }
 
         const fetchDetails = async () => {
             try {
-                const res = await axios.get(`${baseURL}/channel-partners/${channelPartnerId}`, {
-                    headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-                    withCredentials: true
-                });
+                const res = publicMode
+                    ? await apiGetPublicPartner(publicConfig.sessionToken)
+                    : await axios.get(`${baseURL}/channel-partners/${channelPartnerId}`, {
+                        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+                        withCredentials: true
+                    });
                 
                 const cp = res.data.data;
                 if (cp.documents) {
@@ -33,31 +40,45 @@ const AddChannelPartnerDocumentsReview = () => {
                     
                     // If rejected, kick them back to upload stage
                     if (cp.documents.status === 'REJECTED') {
-                        navigate('/admin/add_channel_partner_documents', {
-                            state: { ...previousState, partnerDetails: cp }
-                        });
+                        if (publicMode && publicConfig?.onStageNavigate) {
+                            publicConfig.onStageNavigate('documents', { ...previousState, partnerDetails: cp });
+                        } else {
+                            navigate('/admin/add_channel_partner_documents', {
+                                state: { ...previousState, partnerDetails: cp }
+                            });
+                        }
                     }
                 }
             } catch (err) {
+                if (publicMode && publicConfig?.onSessionError?.(err)) return;
                 console.error("Failed to fetch partner details", err);
             }
         };
 
         fetchDetails();
-    }, [channelPartnerId, navigate, baseURL]);
+
+        if (publicMode) {
+            const intervalId = setInterval(fetchDetails, 10000);
+            return () => clearInterval(intervalId);
+        }
+    }, [channelPartnerId, navigate, baseURL, publicMode]);
 
     return (
-        <div className="px-6 py-6 bg-white rounded shadow min-h-screen">
-            <div className="flex gap-2 items-center pb-4 border-b-2 mb-6">
-                <div className="w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center font-bold text-gray-600">
-                    CP
-                </div>
-                <h1 className="text-2xl font-bold">Add Channel Partner - Documents Review</h1>
-            </div>
+        <div className={publicMode ? '' : 'px-6 py-6 bg-white rounded shadow min-h-screen'}>
+            {!publicMode && (
+                <>
+                    <div className="flex gap-2 items-center pb-4 border-b-2 mb-6">
+                        <div className="w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center font-bold text-gray-600">
+                            CP
+                        </div>
+                        <h1 className="text-2xl font-bold">Add Channel Partner - Documents Review</h1>
+                    </div>
 
-            <ChannelPartnerStepper currentStage={7} />
+                    <ChannelPartnerStepper currentStage={7} />
+                </>
+            )}
 
-            <div className="mt-16 max-w-4xl mx-auto">
+            <div className={`${publicMode ? 'mt-4' : 'mt-16'} max-w-4xl mx-auto`}>
                 <h2 className="text-xl font-bold mb-6">Document Review Status</h2>
 
                 {status === 'SUBMITTED' && (
@@ -75,9 +96,13 @@ const AddChannelPartnerDocumentsReview = () => {
                         </div>
                         <Button 
                             onClick={() => {
-                                navigate('/admin/add_channel_partner_agreement', {
-                                    state: previousState
-                                });
+                                if (publicMode && publicConfig?.onStageNavigate) {
+                                    publicConfig.onStageNavigate('agreement', previousState);
+                                } else {
+                                    navigate('/admin/add_channel_partner_agreement', {
+                                        state: previousState
+                                    });
+                                }
                             }} 
                             className="bg-green-600 hover:bg-green-700 text-white"
                         >
@@ -89,7 +114,13 @@ const AddChannelPartnerDocumentsReview = () => {
                 <div className="mt-8 pt-4 border-t border-gray-200">
                     <Button 
                         variant="outline"
-                        onClick={() => navigate('/admin/add_channel_partner_documents', { state: previousState })}
+                        onClick={() => {
+                            if (publicMode && publicConfig?.onStageNavigate) {
+                                publicConfig.onStageNavigate('documents', previousState);
+                            } else {
+                                navigate('/admin/add_channel_partner_documents', { state: previousState });
+                            }
+                        }}
                         className="px-8"
                     >
                         Back

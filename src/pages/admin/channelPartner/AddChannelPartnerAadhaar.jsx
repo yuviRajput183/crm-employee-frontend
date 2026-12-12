@@ -4,12 +4,20 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Alert } from '@/components/ui/alert';
 import { apiGetVerificationStatus, apiInitAadhaarSDK, apiVerifyAadhaarAPI, apiConfirmAadhaarAPI } from '@/services/channelPartner.api';
+import {
+    apiGetPublicSession,
+    apiInitPublicAadhaarSDK,
+    apiVerifyPublicAadhaar,
+    apiConfirmPublicAadhaar,
+} from '@/services/channelPartnerInvitation.api';
 import ChannelPartnerStepper from './components/ChannelPartnerStepper';
 
-const AddChannelPartnerAadhaar = () => {
+const AddChannelPartnerAadhaar = ({ publicMode = false, publicConfig = null }) => {
     const location = useLocation();
     const navigate = useNavigate();
-    const { mobile, email, channelPartnerId, pan, authPan } = location.state || {};
+    const { mobile, email, channelPartnerId, pan, authPan } = publicMode
+        ? (publicConfig?.sessionState || {})
+        : (location.state || {});
 
     const [panDetails, setPanDetails] = useState(null);
     const [aadhaarDetails, setAadhaarDetails] = useState(null);
@@ -47,14 +55,39 @@ const AddChannelPartnerAadhaar = () => {
     useEffect(() => {
         const checkAuth = async () => {
             if (!mobile || !channelPartnerId) {
-                navigate('/admin/add_channel_partner_verification');
+                if (publicMode && publicConfig?.onStageNavigate) {
+                    publicConfig.onStageNavigate('verification');
+                } else {
+                    navigate('/admin/add_channel_partner_verification');
+                }
                 return;
             }
             try {
-                const res = await apiGetVerificationStatus(mobile);
-                const data = res.data;
+                let data;
+                if (publicMode) {
+                    const res = await apiGetPublicSession(publicConfig.sessionToken);
+                    const s = res.data?.data || {};
+                    const p = s.partner || {};
+                    data = {
+                        mobileVerified: s.mobileVerified,
+                        emailVerified: s.emailVerified,
+                        panVerified: p.panVerified,
+                        panDetails: p.panDetails,
+                        aadhaarVerified: p.aadhaarVerified,
+                        aadhaarDetails: p.aadhaarDetails,
+                        aadhaar: p.aadhaar,
+                        aadhaarConfirmed: p.aadhaarConfirmed,
+                    };
+                } else {
+                    const res = await apiGetVerificationStatus(mobile);
+                    data = res.data;
+                }
                 if (!data.mobileVerified || !data.emailVerified || !data.panVerified) {
-                    navigate('/admin/add_channel_partner'); // Go back to PAN if incomplete
+                    if (publicMode && publicConfig?.onStageNavigate) {
+                        publicConfig.onStageNavigate('pan');
+                    } else {
+                        navigate('/admin/add_channel_partner'); // Go back to PAN if incomplete
+                    }
                     return;
                 }
                 
@@ -82,7 +115,12 @@ const AddChannelPartnerAadhaar = () => {
                     initDigilockerSDK();
                 }
             } catch (err) {
-                navigate('/admin/add_channel_partner_verification');
+                if (publicMode && publicConfig?.onSessionError?.(err)) return;
+                if (publicMode && publicConfig?.onStageNavigate) {
+                    publicConfig.onStageNavigate('verification');
+                } else {
+                    navigate('/admin/add_channel_partner_verification');
+                }
             }
         };
         checkAuth();
@@ -92,7 +130,9 @@ const AddChannelPartnerAadhaar = () => {
     const initDigilockerSDK = async () => {
         if (sdkInitialized.current) return;
         try {
-            const initRes = await apiInitAadhaarSDK(channelPartnerId);
+            const initRes = publicMode
+                ? await apiInitPublicAadhaarSDK(publicConfig.sessionToken)
+                : await apiInitAadhaarSDK(channelPartnerId);
             if (initRes.data && initRes.data.success) {
                 const { token } = initRes.data.data;
                 
@@ -147,7 +187,9 @@ const AddChannelPartnerAadhaar = () => {
         setError('');
         setIsVerifying(true);
         try {
-            const res = await apiVerifyAadhaarAPI(channelPartnerId, clientId);
+            const res = publicMode
+                ? await apiVerifyPublicAadhaar(publicConfig.sessionToken, clientId)
+                : await apiVerifyAadhaarAPI(channelPartnerId, clientId);
             if (res.data && res.data.success) {
                 setIsAadhaarVerified(true);
                 setAadhaarDetails(res.data.data);
@@ -167,7 +209,11 @@ const AddChannelPartnerAadhaar = () => {
 
     const handleConfirmAndContinue = async () => {
         if (isAadhaarConfirmed) {
-            navigate('/admin/add_channel_partner_business', { state: { mobile, email, channelPartnerId, pan, authPan } });
+            if (publicMode && publicConfig?.onStageNavigate) {
+                publicConfig.onStageNavigate('business', { mobile, email, channelPartnerId, pan, authPan });
+            } else {
+                navigate('/admin/add_channel_partner_business', { state: { mobile, email, channelPartnerId, pan, authPan } });
+            }
             return;
         }
 
@@ -216,20 +262,28 @@ const AddChannelPartnerAadhaar = () => {
         setIsConfirming(true);
 
         try {
-            const res = await apiConfirmAadhaarAPI(channelPartnerId, {
+            const payload = {
                 confirmed: userConfirmed,
                 careOf: careOf.trim(),
                 fatherName: fatherName.trim(),
                 motherName: motherName.trim(),
                 isMarried: isMarried === 'yes',
                 spouseName: isMarried === 'yes' ? spouseName.trim() : ''
-            });
+            };
+            const res = publicMode
+                ? await apiConfirmPublicAadhaar(publicConfig.sessionToken, payload)
+                : await apiConfirmAadhaarAPI(channelPartnerId, payload);
 
             if (res.data && res.data.success) {
                 setIsAadhaarConfirmed(true);
-                navigate('/admin/add_channel_partner_business', { state: { mobile, email, channelPartnerId, pan, authPan } });
+                if (publicMode && publicConfig?.onStageNavigate) {
+                    publicConfig.onStageNavigate('business', { mobile, email, channelPartnerId, pan, authPan });
+                } else {
+                    navigate('/admin/add_channel_partner_business', { state: { mobile, email, channelPartnerId, pan, authPan } });
+                }
             }
         } catch (err) {
+            if (publicMode && publicConfig?.onSessionError?.(err)) return;
             setError(err?.response?.data?.message || 'Aadhaar confirmation failed. Please try again.');
         } finally {
             setIsConfirming(false);
@@ -262,17 +316,21 @@ const AddChannelPartnerAadhaar = () => {
     const isPerson = panDetails?.category?.toUpperCase() === "PERSON" || panDetails?.category?.toUpperCase() === "INDIVIDUAL";
 
     return (
-        <div className="px-6 py-6 bg-white rounded shadow min-h-screen">
-            <div className="flex gap-2 items-center pb-4 border-b-2 mb-6">
-                <div className="w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center font-bold text-gray-600">
-                    CP
-                </div>
-                <h1 className="text-2xl font-bold">Add Channel Partner</h1>
-            </div>
+        <div className={publicMode ? '' : 'px-6 py-6 bg-white rounded shadow min-h-screen'}>
+            {!publicMode && (
+                <>
+                    <div className="flex gap-2 items-center pb-4 border-b-2 mb-6">
+                        <div className="w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center font-bold text-gray-600">
+                            CP
+                        </div>
+                        <h1 className="text-2xl font-bold">Add Channel Partner</h1>
+                    </div>
 
-            <ChannelPartnerStepper currentStage={3} />
+                    <ChannelPartnerStepper currentStage={3} />
+                </>
+            )}
 
-            <div className="mt-16 bg-gray-50 p-6 rounded shadow border max-w-4xl mx-auto">
+            <div className={`${publicMode ? 'mt-4' : 'mt-16'} bg-gray-50 p-6 rounded shadow border max-w-4xl mx-auto`}>
                 <h2 className="text-xl font-semibold mb-2">Aadhaar Verification</h2>
                 <p className="text-gray-600 mb-6">Verify identity securely using Digilocker.</p>
 
@@ -480,7 +538,13 @@ const AddChannelPartnerAadhaar = () => {
                 <div className="mt-8 flex justify-between items-center">
                     <Button 
                         variant="outline"
-                        onClick={() => navigate('/admin/add_channel_partner', { state: { mobile, email, channelPartnerId, pan, authPan } })}
+                        onClick={() => {
+                            if (publicMode && publicConfig?.onStageNavigate) {
+                                publicConfig.onStageNavigate('pan', { mobile, email, channelPartnerId, pan, authPan });
+                            } else {
+                                navigate('/admin/add_channel_partner', { state: { mobile, email, channelPartnerId, pan, authPan } });
+                            }
+                        }}
                         className="px-8"
                     >
                         Back

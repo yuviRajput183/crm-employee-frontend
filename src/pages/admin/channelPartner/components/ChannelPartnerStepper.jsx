@@ -1,6 +1,6 @@
 import React from 'react';
 
-const stages = [
+const defaultStages = [
     "Mobile and Email Verification",
     "PAN Verification",
     "Aadhaar Verification",
@@ -12,10 +12,10 @@ const stages = [
     "Code Creation"
 ];
 
-const ChannelPartnerStepper = ({ currentStage }) => {
+const ChannelPartnerStepper = ({ currentStage, stages = defaultStages }) => {
     return (
         <div className="w-full mb-6 mt-4 px-2 overflow-x-auto pb-14">
-            <ul className="flex justify-between items-center w-full min-w-[900px] px-12">
+            <ul className={`flex justify-between items-center w-full ${stages.length <= 7 ? 'min-w-[720px]' : 'min-w-[900px]'} px-6 sm:px-12`}>
                 {stages.map((stage, index) => {
                     const stepNum = index + 1;
                     const isActive = stepNum === currentStage;

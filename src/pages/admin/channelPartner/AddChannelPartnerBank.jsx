@@ -5,11 +5,16 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Alert } from '@/components/ui/alert';
 import ChannelPartnerStepper from './components/ChannelPartnerStepper';
+import {
+    apiGetPublicPartner,
+    apiVerifyPublicBank,
+    apiConfirmPublicPartnerDetails,
+} from '@/services/channelPartnerInvitation.api';
 
-const AddChannelPartnerBank = () => {
+const AddChannelPartnerBank = ({ publicMode = false, publicConfig = null }) => {
     const location = useLocation();
     const navigate = useNavigate();
-    const previousState = location.state || {};
+    const previousState = publicMode ? (publicConfig?.sessionState || {}) : (location.state || {});
     const { channelPartnerId } = previousState;
     
     const [accountNo, setAccountNo] = useState('');
@@ -31,16 +36,22 @@ const AddChannelPartnerBank = () => {
 
     useEffect(() => {
         if (!channelPartnerId) {
-            navigate('/admin/list_channel_partner');
+            if (publicMode && publicConfig?.onStageNavigate) {
+                publicConfig.onStageNavigate('verification');
+            } else {
+                navigate('/admin/list_channel_partner');
+            }
             return;
         }
 
         const fetchDetails = async () => {
             try {
-                const res = await axios.get(`${baseURL}/channel-partners/${channelPartnerId}`, {
-                    headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-                    withCredentials: true
-                });
+                const res = publicMode
+                    ? await apiGetPublicPartner(publicConfig.sessionToken)
+                    : await axios.get(`${baseURL}/channel-partners/${channelPartnerId}`, {
+                        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+                        withCredentials: true
+                    });
                 
                 const cp = res.data.data;
                 setPartnerDetails(cp);
@@ -71,14 +82,17 @@ const AddChannelPartnerBank = () => {
         setIsVerifying(true);
         
         try {
-            const res = await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/bank/verify`, 
-                { accountNumber: accountNo, ifsc: ifsc },
-                { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, withCredentials: true }
-            );
+            const res = publicMode
+                ? await apiVerifyPublicBank(publicConfig.sessionToken, accountNo, ifsc)
+                : await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/bank/verify`, 
+                    { accountNumber: accountNo, ifsc: ifsc },
+                    { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, withCredentials: true }
+                );
             setBankDetails(res.data.data.bankDetails);
             setPartnerDetails(res.data.data);
             setIsVerified(true);
         } catch (err) {
+            if (publicMode && publicConfig?.onSessionError?.(err)) return;
             setError(err.response?.data?.message || err.message || 'Verification failed.');
         } finally {
             setIsVerifying(false);
@@ -88,7 +102,11 @@ const AddChannelPartnerBank = () => {
     const handleProceed = () => {
         if (isVerified) {
             if (isDetailsConfirmed) {
-                navigate('/admin/add_channel_partner_documents', { state: { ...previousState, accountNo, ifsc, bankDetails, partnerDetails } });
+                if (publicMode && publicConfig?.onStageNavigate) {
+                    publicConfig.onStageNavigate('documents', { ...previousState, accountNo, ifsc, bankDetails, partnerDetails });
+                } else {
+                    navigate('/admin/add_channel_partner_documents', { state: { ...previousState, accountNo, ifsc, bankDetails, partnerDetails } });
+                }
             } else {
                 setShowPopup(true);
             }
@@ -114,18 +132,28 @@ const AddChannelPartnerBank = () => {
                 }
                 if (selectedAddressType === 'aadhaar') addressDetails = partnerDetails.aadhaarDetails?.fullAddress;
 
-                await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/bank/confirm-details`, 
-                    { 
-                        declarationAccepted: true,
-                        addressSource: selectedAddressType,
-                        addressDetails: addressDetails
-                    },
-                    { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, withCredentials: true }
-                );
+                const confirmPayload = { 
+                    declarationAccepted: true,
+                    addressSource: selectedAddressType,
+                    addressDetails: addressDetails
+                };
+                if (publicMode) {
+                    await apiConfirmPublicPartnerDetails(publicConfig.sessionToken, confirmPayload);
+                } else {
+                    await axios.post(`${baseURL}/channel-partners/${channelPartnerId}/bank/confirm-details`, 
+                        confirmPayload,
+                        { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }, withCredentials: true }
+                    );
+                }
                 setIsDetailsConfirmed(true);
                 setShowPopup(false);
-                navigate('/admin/add_channel_partner_documents', { state: { ...previousState, accountNo, ifsc, bankDetails, partnerDetails } });
+                if (publicMode && publicConfig?.onStageNavigate) {
+                    publicConfig.onStageNavigate('documents', { ...previousState, accountNo, ifsc, bankDetails, partnerDetails });
+                } else {
+                    navigate('/admin/add_channel_partner_documents', { state: { ...previousState, accountNo, ifsc, bankDetails, partnerDetails } });
+                }
             } catch (err) {
+                if (publicMode && publicConfig?.onSessionError?.(err)) return;
                 console.error("Failed to confirm details", err);
             } finally {
                 setIsConfirming(false);
@@ -170,17 +198,21 @@ const AddChannelPartnerBank = () => {
 
 
     return (
-        <div className="px-6 py-6 bg-white rounded shadow min-h-screen">
-            <div className="flex gap-2 items-center pb-4 border-b-2 mb-6">
-                <div className="w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center font-bold text-gray-600">
-                    CP
-                </div>
-                <h1 className="text-2xl font-bold">Add Channel Partner - Bank Verification</h1>
-            </div>
+        <div className={publicMode ? '' : 'px-6 py-6 bg-white rounded shadow min-h-screen'}>
+            {!publicMode && (
+                <>
+                    <div className="flex gap-2 items-center pb-4 border-b-2 mb-6">
+                        <div className="w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center font-bold text-gray-600">
+                            CP
+                        </div>
+                        <h1 className="text-2xl font-bold">Add Channel Partner - Bank Verification</h1>
+                    </div>
 
-            <ChannelPartnerStepper currentStage={5} />
+                    <ChannelPartnerStepper currentStage={5} />
+                </>
+            )}
 
-            <div className="mt-16 bg-gray-50 p-6 rounded shadow border max-w-4xl mx-auto">
+            <div className={`${publicMode ? 'mt-4' : 'mt-16'} bg-gray-50 p-6 rounded shadow border max-w-4xl mx-auto`}>
                 <h2 className="text-xl font-semibold mb-2">Bank Account Verification</h2>
                 <p className="text-gray-600 mb-6">Please provide the bank details for payouts.</p>
 
@@ -244,7 +276,13 @@ const AddChannelPartnerBank = () => {
                 <div className="mt-8 pt-4 border-t border-gray-200 flex justify-between items-center">
                     <Button 
                         variant="outline"
-                        onClick={() => navigate('/admin/add_channel_partner_business', { state: previousState })}
+                        onClick={() => {
+                            if (publicMode && publicConfig?.onStageNavigate) {
+                                publicConfig.onStageNavigate('business', previousState);
+                            } else {
+                                navigate('/admin/add_channel_partner_business', { state: previousState });
+                            }
+                        }}
                         className="px-8"
                     >
                         Back
