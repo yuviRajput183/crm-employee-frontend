@@ -120,10 +120,10 @@ export const apiGetPublicPartner = async (sessionToken) => {
     });
 };
 
-export const apiVerifyPublicPan = async (sessionToken, pan, isAuthPan = false) => {
+export const apiVerifyPublicPan = async (sessionToken, pan, name, dob, isAuthPan = false) => {
     return await axios.post(
         `${baseURL}/channel-partner-invitations/public/pan/verify`,
-        { pan, isAuthPan },
+        { pan, name, dob, isAuthPan },
         { headers: getSessionHeaders(sessionToken) }
     );
 };

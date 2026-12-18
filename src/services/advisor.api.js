@@ -136,11 +136,14 @@ export const apiUpdateAdvisorCredentials = async (payload) => {
     );
 }
 
-export const apiVerifyPan = async (panNo) => {
+export const apiVerifyPan = async (panNo, name, dob) => {
     const token = localStorage.getItem('token');
+    const payload = { pan_number: panNo };
+    if (name) payload.name = name;
+    if (dob) payload.dob = dob;
     return await axios.post(
         `${baseURL}/advisors/verify-pan`,
-        { pan_number: panNo },
+        payload,
         {
             headers: {
                 'Content-Type': 'application/json',

@@ -92,7 +92,8 @@ const AddAdvisor = () => {
         }
         setIsVerifyingPan(true);
         try {
-            const res = await apiVerifyPan(panNo);
+            const advisorName = form.getValues('advisorName');
+            const res = await apiVerifyPan(panNo, advisorName);
             // res.data is the SuccessResponse { success, message, data: surepassResponse }
             const backendData = res.data;
             const surepassResponse = backendData?.data;
