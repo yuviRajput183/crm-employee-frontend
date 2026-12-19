@@ -172,6 +172,7 @@ const AddChannelPartnerAadhaar = ({ publicMode = false, publicConfig = null }) =
                 }, 500);
             }
         } catch (err) {
+            if (publicMode && publicConfig?.onSessionError?.(err)) return;
             setError(err?.response?.data?.message || 'Failed to initialize Aadhaar Verification.');
         }
     };
@@ -202,6 +203,7 @@ const AddChannelPartnerAadhaar = ({ publicMode = false, publicConfig = null }) =
                 if (res.data.data.spouseName) setSpouseName(res.data.data.spouseName);
             }
         } catch (err) {
+            if (publicMode && publicConfig?.onSessionError?.(err)) return;
             setError(err?.response?.data?.message || 'Aadhaar verification failed. Please try again.');
         } finally {
             setIsVerifying(false);

@@ -69,6 +69,7 @@ const AddChannelPartnerAgreement = ({ publicMode = false, publicConfig = null })
                     setAdminEsignDocUrl(adminRes.data.data.signedDocumentUrl);
                 }
             } catch (err) {
+                if (publicMode && publicConfig?.onSessionError?.(err)) return;
                 console.error("Failed to fetch esign statuses:", err);
             }
         };
@@ -138,6 +139,7 @@ const AddChannelPartnerAgreement = ({ publicMode = false, publicConfig = null })
                                         link.click();
                                         link.remove();
                                     } catch (err) {
+                                        if (publicMode && publicConfig?.onSessionError?.(err)) return;
                                         console.error("Failed to generate or download agreement", err);
                                         alert(err.response?.data?.message || err.response?.data?.error || "Failed to generate or download agreement");
                                     }

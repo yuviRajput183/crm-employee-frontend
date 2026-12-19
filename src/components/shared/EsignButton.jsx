@@ -58,6 +58,7 @@ const EsignButton = ({ channelPartnerId, onEsignComplete, hideContinueButton, hi
                 setError('Failed to start eSign.');
             }
         } catch (err) {
+            if (publicMode && publicConfig?.onSessionError?.(err)) return;
             setError(getErrorMessage(err));
         } finally {
             setIsLoading(false);

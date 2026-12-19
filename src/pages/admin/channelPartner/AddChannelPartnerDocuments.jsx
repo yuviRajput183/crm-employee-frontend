@@ -98,6 +98,7 @@ const AddChannelPartnerDocuments = ({ publicMode = false, publicConfig = null })
                     }
                 }
             } catch (err) {
+                if (publicMode && publicConfig?.onSessionError?.(err)) return;
                 console.error("Failed to fetch partner details", err);
             }
         };

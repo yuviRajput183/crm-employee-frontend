@@ -99,6 +99,18 @@ const AddChannelPartnerVerification = ({ publicMode = false, publicConfig = null
     const [currentStage, setCurrentStage] = useState(initSession?.currentStage || 1);
     const [partnerDetails, setPartnerDetails] = useState(initSession || {});
 
+    useEffect(() => {
+        if (!publicMode || !publicConfig?.sessionState) return;
+        const s = publicConfig.sessionState;
+        if (s.channelPartnerId) setChannelPartnerId(s.channelPartnerId);
+        if (s.mobile) setMobile(s.mobile);
+        if (s.email) setEmail(s.email);
+        if (s.mobileVerified !== undefined) setIsMobileVerified(Boolean(s.mobileVerified));
+        if (s.emailVerified !== undefined) setIsEmailVerified(Boolean(s.emailVerified));
+        if (s.currentStage) setCurrentStage(s.currentStage);
+        setPartnerDetails(s);
+    }, [publicMode, publicConfig?.sessionState]);
+
     // On mobile input blur (or manual trigger), try fetching status
     const handleMobileBlur = async () => {
         if (!mobile || mobile.length < 10) return;
@@ -217,6 +229,7 @@ const AddChannelPartnerVerification = ({ publicMode = false, publicConfig = null
             setIsMobileVerified(true);
             setMobileExpiryTime(null);
             setMobileResendTime(null);
+            setPartnerDetails(prev => ({ ...prev, mobileVerified: true, mobile }));
         } catch (error) {
             if (publicMode && publicConfig?.onSessionError?.(error)) return;
             setMobileError(error?.response?.data?.message || 'Invalid OTP. Please try again.');
@@ -290,6 +303,14 @@ const AddChannelPartnerVerification = ({ publicMode = false, publicConfig = null
             setIsEmailVerified(true);
             setEmailExpiryTime(null);
             setEmailResendTime(null);
+            setPartnerDetails(prev => ({
+                ...prev,
+                ...(res?.data || {}),
+                mobileVerified: true,
+                emailVerified: true,
+                mobile,
+                email,
+            }));
         } catch (error) {
             if (publicMode && publicConfig?.onSessionError?.(error)) return;
             setEmailError(error?.response?.data?.message || 'Invalid OTP. Please try again.');

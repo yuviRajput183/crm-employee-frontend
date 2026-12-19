@@ -112,6 +112,7 @@ const baseURL = import.meta.env.VITE_API_BASE_URL || (window.location.hostname =
                 else if (cat === "company") setRegistrationType("Company");
             }
         } catch (err) {
+            if (publicMode && publicConfig?.onSessionError?.(err)) return;
             setError(err.response?.data?.message || err.message);
         } finally {
             setLoading(false);
@@ -764,7 +765,7 @@ const baseURL = import.meta.env.VITE_API_BASE_URL || (window.location.hostname =
                         variant="outline"
                         onClick={() => {
                             if (publicMode && publicConfig?.onStageNavigate) {
-                                publicConfig.onStageNavigate('aadhaar', { mobile, email, channelPartnerId, pan, authPan: location.state?.authPan });
+                                publicConfig.onStageNavigate('aadhaar', { mobile, email, channelPartnerId, pan, authPan: publicConfig?.sessionState?.authPan });
                             } else {
                                 navigate('/admin/add_channel_partner_aadhaar', { state: { mobile, email, channelPartnerId, pan, authPan: location.state?.authPan } });
                             }

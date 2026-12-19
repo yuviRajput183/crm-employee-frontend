@@ -206,7 +206,7 @@ const PublicChannelPartnerRegistration = () => {
                 try {
                     const res = await apiGetPublicSession(sessionToken);
                     if (res?.data?.data) {
-                        setSessionState((prev) => ({ ...prev, ...res.data.data, ...extraData }));
+                        setSessionState((prev) => ({ ...prev, ...extraData, ...res.data.data }));
                     }
                 } catch {
                     // Non-fatal refresh
