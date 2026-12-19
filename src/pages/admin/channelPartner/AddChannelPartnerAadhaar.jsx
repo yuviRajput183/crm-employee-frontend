@@ -142,7 +142,8 @@ const AddChannelPartnerAadhaar = ({ publicMode = false, publicConfig = null }) =
                         clearInterval(checkInterval);
                         sdkInitialized.current = true;
                         window.DigiboostSdk({
-                            gateway: "sandbox", 
+                            // gateway: "sandbox", 
+                            gateway: "production", 
                             token: token,
                             selector: "#digilocker-button",
                             style: {
